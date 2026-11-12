@@ -50,16 +50,5 @@ vim.keymap.set("v", "<leader>m", function()
   end)
 end)
 
---compile commands for C++ projects
-vim.keymap.set("n", "<leader>cc",
-  ":!cmake --build --preset debug<cr>",
-  { desc = "Build binary" })
-vim.keymap.set("n", "<leader>cr",
-  ":!cmake --build --preset release<cr>",
-  { desc = "Build release binary" })
-vim.keymap.set("n", "<leader>ci",
-  ":!cmake --install build --config Release<cr>",
-  { desc = "Install release binary" })
-vim.keymap.set("n", "<leader>con",
-  ":!cmake -S . -B build -G \"Ninja Multi-Config\" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_INSTALL_PREFIX=\"$HOME/.local\"<cr>",
-  { desc = "Reconfigure build files" })
+-- Disable command line window
+vim.keymap.set("n", "q:", "<Nop>")
