@@ -202,9 +202,11 @@ awful.screen.connect_for_each_screen(function(s)
   -- Wallpaper
   set_wallpaper(s)
 
-  -- Each screen has its own tag table.
-  awful.tag({ "1", "2", "3", "4", "5" }, s, awful.layout.layouts[1])
-
+  -- add tags only if there are none.
+  -- otherwise tags are copied from previous primary
+  if #s.tags == 0 then
+    awful.tag({ "1", "2", "3", "4", "5" }, s, awful.layout.layouts[1])
+  end
   -- Create a promptbox for each screen
   s.mypromptbox = awful.widget.prompt()
   -- Create an imagebox widget which will contain an icon indicating which layout we're using.
@@ -283,6 +285,126 @@ root.buttons(gears.table.join(
 -- }}}
 
 local last_slave_for_tag = {}
+
+local last_slave_for_tag = {}
+
+-- Merge a tag's clients into another tag.
+local function merge_tag(source, target)
+  if source.selected then
+    target.selected = true
+  end
+
+  for _, c in ipairs(source:clients()) do
+    local new_tags = {}
+    local seen = {}
+
+    for _, t in ipairs(c:tags()) do
+      local replacement = t == source and target or t
+
+      if not seen[replacement] then
+        table.insert(new_tags, replacement)
+        seen[replacement] = true
+      end
+    end
+
+    c:tags(new_tags)
+  end
+
+  source:delete(target, true)
+end
+
+-- Consolidate duplicate tags left over from previous attempts.
+for s in screen do
+  local canonical = {}
+  local tags = {}
+
+  -- Copy the list because we're deleting tags while iterating.
+  for _, t in ipairs(s.tags) do
+    table.insert(tags, t)
+  end
+
+  for _, t in ipairs(tags) do
+    local existing = canonical[t.name]
+
+    if existing then
+      merge_tag(t, existing)
+    else
+      canonical[t.name] = t
+    end
+  end
+end
+
+-- Replace a client's tags on the disappearing screen with
+-- corresponding tags on the destination screen.
+local function migrate_client_tags(c, old_screen, new_screen)
+  local new_tags = {}
+  local seen = {}
+
+  for _, old_tag in ipairs(c:tags()) do
+    local new_tag = old_tag
+
+    if old_tag.screen == old_screen then
+      new_tag = awful.tag.find_by_name(new_screen, old_tag.name)
+
+      if new_tag then
+        if old_tag.selected then
+          new_tag.selected = true
+        end
+      else
+        -- No matching tag exists, so move the original.
+        old_tag.screen = new_screen
+        new_tag = old_tag
+      end
+    end
+
+    if not seen[new_tag] then
+      table.insert(new_tags, new_tag)
+      seen[new_tag] = true
+    end
+  end
+
+  c.screen = new_screen
+  c:tags(new_tags)
+end
+
+tag.connect_signal("request::screen", function(t)
+  local old_screen = t.screen
+  local destination
+
+  for s in screen do
+    if s ~= old_screen then
+      destination = s
+      break
+    end
+  end
+
+  if not destination then
+    return
+  end
+
+  local existing = awful.tag.find_by_name(destination, t.name)
+
+  if not existing then
+    -- No duplicate to merge into, so preserve the original tag.
+    t.screen = destination
+    return
+  end
+
+  print("MERGING TAG:", t.name, "ONTO SCREEN:", destination.index)
+
+  if t.selected then
+    existing.selected = true
+  end
+
+  -- Remap all of each client's tags from the old screen,
+  -- not just the particular tag currently being removed.
+  for _, c in ipairs(t:clients()) do
+    migrate_client_tags(c, old_screen, destination)
+  end
+
+  -- Deliberately do not set t.screen.
+  -- Its clients have been moved, so Awesome can discard it.
+end)
 
 client.connect_signal("focus", function(c)
   local t = c.first_tag
@@ -409,21 +531,22 @@ local globalkeys = gears.table.join(
     end,
     { description = "restart bluetooth daemon", group = "system" }),
   awful.key({ modkey, "Control" }, "k", function()
-      awful.spawn.easy_async_with_shell("pkexec systemctl restart kanata-daemon@$USER", function(stdout, stderr, reason, exit_code)
-        if exit_code == 0 then
-          naughty.notify({
-            title = "Kanata",
-            text = "Restarted successfully",
-            timeout = 2,
-          })
-        else
-          naughty.notify({
-            title = "Kanata",
-            text = "Restart failed",
-            timeout = 2,
-          })
-        end
-      end)
+      awful.spawn.easy_async_with_shell("pkexec systemctl restart kanata-daemon@$USER",
+        function(stdout, stderr, reason, exit_code)
+          if exit_code == 0 then
+            naughty.notify({
+              title = "Kanata",
+              text = "Restarted successfully",
+              timeout = 2,
+            })
+          else
+            naughty.notify({
+              title = "Kanata",
+              text = "Restart failed",
+              timeout = 2,
+            })
+          end
+        end)
     end,
     { description = "restart kanata remapper daemon", group = "system" }),
   awful.key({ modkey, "Control" }, "c", function()
@@ -870,3 +993,23 @@ awful.spawn.with_shell("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-
 
 --Spawn picom as a background process
 awful.spawn.with_shell("picom -b")
+
+local function print_screens(event)
+  print("-----", event, "-----")
+
+  for s in screen do
+    print("SCREEN:", s.index, "TAGS:", #s.tags)
+
+    for _, t in ipairs(s.tags) do
+      print("  TAG:", t.name, "CLIENTS:", #t:clients())
+    end
+  end
+end
+
+screen.connect_signal("added", function()
+  print_screens("SCREEN ADDED")
+end)
+
+screen.connect_signal("removed", function()
+  print_screens("SCREEN REMOVED")
+end)
