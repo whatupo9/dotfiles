@@ -51,4 +51,4 @@ vim.keymap.set("v", "<leader>m", function()
 end)
 
 -- Disable command line window
-vim.keymap.set("n", "q:", "<Nop>")
+vim.keymap.set({"n", "v"}, "q:", "<Nop>")
