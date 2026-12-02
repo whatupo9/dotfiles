@@ -156,13 +156,38 @@ local function take_screenshot(fullscreen)
 end
 
 -- Subscribe to volume updates
-awful.spawn.with_line_callback("pactl subscribe", {
-  stdout = function(line)
-    if line:match("Event 'change' on sink") then
-      utils.update_volume(true, awful, volume_widget)
-    end
-  end
-})
+-- "on sink #"  : volume/mute changed on a sink (not "sink-input", which
+--                fires for every app stream and caused needless refreshes)
+-- "on server"  : default sink changed, e.g. headphones connected/disconnected
+-- One volume change emits several events, so a short single-shot timer
+-- coalesces them into one refresh.
+local volume_refresh = gears.timer {
+  timeout     = 0.05,
+  single_shot = true,
+  callback    = function()
+    utils.update_volume(true, awful, volume_widget)
+  end,
+}
+
+local function watch_volume()
+  awful.spawn.with_line_callback("pactl subscribe", {
+    stdout = function(line)
+      if line:match("on sink #") or line:match("on server") then
+        volume_refresh:again()
+      end
+    end,
+    -- If pipewire-pulse restarts, pactl exits; resubscribe so the widget
+    -- doesn't silently stop updating.
+    exit = function()
+      gears.timer.start_new(2, function()
+        watch_volume()
+        volume_refresh:again()
+        return false
+      end)
+    end,
+  })
+end
+watch_volume()
 
 -- Create a wibox for each screen and add it
 local taglist_buttons = gears.table.join(
@@ -687,6 +712,25 @@ local globalkeys = gears.table.join(
   awful.key({}, "XF86AudioMute", function()
     awful.spawn("pactl set-sink-mute @DEFAULT_SINK@ toggle")
   end, { description = "toggle mute", group = "media" }),
+
+  -- Playback controls (laptop media keys + headphone buttons)
+  -- The XM6 sends separate Play and Pause keys; both toggle so they
+  -- still work if the player's state and the headphones' disagree.
+  awful.key({}, "XF86AudioPlay", function()
+    awful.spawn("playerctl play-pause")
+  end, { description = "play/pause", group = "media" }),
+
+  awful.key({}, "XF86AudioPause", function()
+    awful.spawn("playerctl play-pause")
+  end, { description = "play/pause", group = "media" }),
+
+  awful.key({}, "XF86AudioNext", function()
+    awful.spawn("playerctl next")
+  end, { description = "next track", group = "media" }),
+
+  awful.key({}, "XF86AudioPrev", function()
+    awful.spawn("playerctl previous")
+  end, { description = "previous track", group = "media" }),
 
   awful.key({ modkey, "Control" }, "n",
     function()
