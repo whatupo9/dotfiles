@@ -311,8 +311,6 @@ root.buttons(gears.table.join(
 
 local last_slave_for_tag = {}
 
-local last_slave_for_tag = {}
-
 -- Merge a tag's clients into another tag.
 local function merge_tag(source, target)
   if source.selected then
