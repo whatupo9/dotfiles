@@ -28,6 +28,8 @@ alias loc='find src include -type f -exec cat {} + | wc -l'
 
 alias feh='feh -Z'
 
+export term='/home/cam/uni/1A'
+
 # Copy contents of a file to clipboard
 copy() {
     cat "$@" | xclip -selection clipboard
@@ -92,6 +94,8 @@ export PATH="$HOME/scripts:$PATH"
 export TERMINAL=alacritty
 
 export TZ=America/Toronto
+
+export GRADES_DATA_HOME="$HOME/uni/.grades"
 
 [ -f ~/.bashrc.local ] && source ~/.bashrc.local
 export PATH="$HOME/.elan/bin:$PATH"
